@@ -47,6 +47,22 @@ All settings are chosen on training data only, never on the leaderboard:
   warming fit, the patterns and the analog pool all exclude it), scored with the official
   `rnNSE.py`.
 
+## Validation
+
+Native grid, SSP3-7.0 held out, official `rnNSE.py`:
+
+| K (realizations) | 80 | 120 | 200 |
+|---|---|---|---|
+| rnNSE | 0.1725 | **0.1725** | 0.1694 |
+
+K = 120 is used for the submission. Per index (K = 120): TXx 0.307, TNn 0.198, SU 0.311,
+TR 0.387, FD 0.181, ID 0.184, WSDI 0.458, CSDI -0.007, GSL 0.596, Rx5day -0.008,
+CDD -0.006, CWD -0.008, R95p 0.003, R10mm -0.004, SDII -0.005. Precipitation indices are
+dominated by internal variability and stay near zero.
+
+The test series, like every training file, ends on 30 December 2100: each target year is
+emulated with its own number of days, and incomplete years are not used as analogs.
+
 ## Layout
 
 | Path | Content |
