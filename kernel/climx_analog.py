@@ -35,6 +35,9 @@ KMAX = max(KS)
 PATTERNS = os.environ.get("CLIMX_PATTERNS", "native")   # native | lite
 # variance scaling of daily temperature anomalies around the monthly mean (1 = on)
 VARSCALE = os.environ.get("CLIMX_VARSCALE", "__VS__") == "1"
+# weight of the global SO2 emission mismatch in the analog distance (0 = warming only)
+_lam = os.environ.get("CLIMX_LAM", "__LAM__")
+LAM = float(_lam) if _lam[:1].isdigit() else 0.0
 ON_KAGGLE = Path("/kaggle").exists()
 WORK = Path("/kaggle/working") if ON_KAGGLE else Path(os.environ.get("CLIMX_WORK", "."))
 LITE_DIR = Path("/kaggle/input/climx-main-track") if ON_KAGGLE else Path(os.environ["CLIMX_LITE"])
@@ -512,7 +515,8 @@ def main():
     pr95 = np.ascontiguousarray(thr["pr95"][:, LAND] * 86400.0, dtype=np.float64)
 
     # ---- analog pool: historical years 1932-2014 (one file) + training SSP years
-    pool_ids, w_list = [], []
+    pool_ids, w_list, a_list = [], [], []
+    so2 = {s: forcing_table(s)[:, 1] for s in pool + [target]}   # annual global SO2 emissions
     for s in pool:
         y0 = FILES[s][0][1]
         for i, y in enumerate(range(y0, y0 + len(wf[s]))):
@@ -522,7 +526,10 @@ def main():
                 continue   # incomplete years (files end on Dec 30): not used as analogs
             pool_ids.append((s, y))
             w_list.append(wf[s][i])
+            a_list.append(so2[s][i])
     w_pool = np.array(w_list)
+    a_pool = np.array(a_list)
+    a_tgt = so2[target]
     T = len(w_tgt)
     # days of each target year, from the target file's time axis (it ends on Dec 30, 2100)
     nt_tgt = lite_ds("test_forcings_ssp245" if target == "ssp245" else f"train_{target}").sizes["time"]
@@ -535,7 +542,10 @@ def main():
         pat = {v: upsample_pattern(pat_lite[v], nlat, nlon)[:, LAND] for v in pat_lite}
     log("patterns", PATTERNS, "tas slope land mean", float(pat["tas"].mean().round(3)))
     # realization k of target year t uses pool year order[t, k] (k-th closest forced warming)
-    order = np.array([np.argsort(np.abs(w_pool - w_tgt[t]), kind="stable")[:KMAX] for t in range(T)])
+    sw, sa = w_pool.std(), a_pool.std()
+    order = np.array([np.argsort(np.abs(w_pool - w_tgt[t]) / sw + LAM * np.abs(a_pool - a_tgt[t]) / sa,
+                                 kind="stable")[:KMAX] for t in range(T)])
+    log("analog distance: SO2 weight", LAM)
     needed = sorted(set(order.ravel().tolist()))
     log("pool years needed:", len(needed), "of", len(pool_ids))
     uses = {j: [] for j in needed}
