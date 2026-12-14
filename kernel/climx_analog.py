@@ -33,6 +33,8 @@ GRID = os.environ.get("CLIMX_GRID", "full")          # full | lite (lite = local
 KS = [int(k) for k in os.environ.get("CLIMX_KS", "__KS__").split(",")]
 KMAX = max(KS)
 PATTERNS = os.environ.get("CLIMX_PATTERNS", "native")   # native | lite
+# variance scaling of daily temperature anomalies around the monthly mean (1 = on)
+VARSCALE = os.environ.get("CLIMX_VARSCALE", "__VS__") == "1"
 ON_KAGGLE = Path("/kaggle").exists()
 WORK = Path("/kaggle/working") if ON_KAGGLE else Path(os.environ.get("CLIMX_WORK", "."))
 LITE_DIR = Path("/kaggle/input/climx-main-track") if ON_KAGGLE else Path(os.environ["CLIMX_LITE"])
@@ -249,14 +251,18 @@ def lite_gmt_and_patterns(pool, wf):
 def native_patterns(pool_ids, w_pool, file_order):
     """Per-cell, per-month least-squares slopes of monthly means on forced warming, fitted on
     the native-grid daily fields of every pool year (pr fitted on log of the monthly mean)."""
-    mon = {v: np.zeros((len(pool_ids), 12, len(LAND)), np.float64) for v in TVARS + ["pr"]}
+    names = TVARS + ["pr"] + ([v + "_sd" for v in TVARS] if VARSCALE else [])
+    mon = {v: np.zeros((len(pool_ids), 12, len(LAND)), np.float64) for v in names}
     for key in file_order:
         js = [j for j in range(len(pool_ids)) if locate(*pool_ids[j])[0] == key]
         for j in js:
             f = read_year(*pool_ids[j])
             m = MONTH_OF_DOY[:f["tas"].shape[0]]
-            for v in mon:
+            for v in TVARS + ["pr"]:
                 mon[v][j] = np.stack([f[v][m == i].mean(0) for i in range(12)])
+            if VARSCALE:
+                for v in TVARS:
+                    mon[v + "_sd"][j] = np.log(np.stack([f[v][m == i].std(0) for i in range(12)]) + 1e-3)
             del f
         release(key)
         log("monthly means", key, len(js), "years")
@@ -309,7 +315,7 @@ def thresholds(n_cells, nlat, nlon):
 # 4. Fused index kernel (exact re-implementation of the official 15 indices)
 # ======================================================================================
 @nb.njit(parallel=True, cache=True, fastmath=False)
-def indices_kernel(tx, tn, tg, pr, prev, has_prev, stx, stn, stg, fpr, mon, tx90, tn10, pr95, out, wgt):
+def indices_kernel(tx, tn, tg, pr, prev, has_prev, stx, stn, stg, sx, sn, sg, fpr, mon, tx90, tn10, pr95, out, wgt):
     """Accumulate wgt * indices of the adjusted fields into out (15, n).
     tx,tn,tg,pr: (T, n) float32 base fields; stx/stn/stg: (12, n) float32 shifts already
     multiplied by dw; fpr: (12, n) float32 precip factors; prev: (4, n) float32 adjusted pr of
@@ -354,9 +360,10 @@ def indices_kernel(tx, tn, tg, pr, prev, has_prev, stx, stn, stg, fpr, mon, tx90
             nwin = 4
         for t in range(T):
             m = mon[t]
-            x = np.float32(tx[t, j] + stx[m, j])
-            y = np.float32(tn[t, j] + stn[m, j])
-            g = np.float32(tg[t, j] + stg[m, j])
+            # adjusted value = scale * base + shift (scale = 1 gives exactly base + shift)
+            x = np.float32(np.float32(tx[t, j] * sx[m, j]) + stx[m, j])
+            y = np.float32(np.float32(tn[t, j] * sn[m, j]) + stn[m, j])
+            g = np.float32(np.float32(tg[t, j] * sg[m, j]) + stg[m, j])
             p = np.float32(pr[t, j] * fpr[m, j])
             pm = np.float32(p * np.float32(86400.0))
             if x > txx:
@@ -557,14 +564,22 @@ def main():
             mon = MONTH_OF_DOY[:nd]
             head4[j] = f["pr"][:4].copy()
             tail4[j] = f["pr"][-4:].copy()
+            if VARSCALE:   # monthly means of this analog year, centre of the anomaly scaling
+                mA = {v: np.stack([f[v][mon == i].mean(0) for i in range(12)]).astype(np.float32) for v in TVARS}
             for (t, k) in uses[j]:
                 dw = np.float32(w_tgt[t] - w_pool[j])
-                st = {v: (pat[v] * dw).astype(np.float32) for v in TVARS}
+                if VARSCALE:
+                    sc = {v: np.exp(pat[v + "_sd"] * dw).astype(np.float32) for v in TVARS}
+                    st = {v: (pat[v] * dw + mA[v] * (1.0 - sc[v])).astype(np.float32) for v in TVARS}
+                else:
+                    sc = {v: one12 for v in TVARS}
+                    st = {v: (pat[v] * dw).astype(np.float32) for v in TVARS}
                 fpr = np.exp(pat["pr"] * dw).astype(np.float32)
                 L = TLEN[t]   # emulate the target year with its own number of days
                 acc[:] = 0.0
                 indices_kernel(f["tasmax"][:L], f["tasmin"][:L], f["tas"][:L], f["pr"][:L], nop, 0,
-                               st["tasmax"], st["tasmin"], st["tas"], fpr, mon[:L],
+                               st["tasmax"], st["tasmin"], st["tas"], sc["tasmax"], sc["tasmin"], sc["tas"],
+                               fpr, mon[:L],
                                tx90, tn10, pr95, acc, 1.0)
                 rx5_in[t, k] = acc[9]
                 acc[9] = 0.0
@@ -585,7 +600,7 @@ def main():
                     prev, hp = nop, 0
                 acc[:] = 0.0
                 indices_kernel(f["tasmax"], f["tasmin"], f["tas"], f["pr"], prev, hp,
-                               zero12, zero12, zero12, one12, mon, tx90, tn10, pr95, acc, 1.0)
+                               zero12, zero12, zero12, one12, one12, one12, one12, mon, tx90, tn10, pr95, acc, 1.0)
                 truth[t] = acc
             log("truth computed")
         release(key)
