@@ -511,10 +511,16 @@ def main():
         for i, y in enumerate(range(y0, y0 + len(wf[s]))):
             if s == "hist" and y < 1932:
                 continue
+            if s == "hist" and y == 2014 or s != "hist" and y == 2100:
+                continue   # incomplete years (files end on Dec 30): not used as analogs
             pool_ids.append((s, y))
             w_list.append(wf[s][i])
     w_pool = np.array(w_list)
     T = len(w_tgt)
+    # days of each target year, from the target file's time axis (it ends on Dec 30, 2100)
+    nt_tgt = lite_ds("test_forcings_ssp245" if target == "ssp245" else f"train_{target}").sizes["time"]
+    TLEN = np.array([min(365, nt_tgt - 365 * t) for t in range(T)])
+    log("target year lengths: last", TLEN[-3:])
     file_order = ["hist_train_1932_2014", "train_ssp126", "train_ssp370", "train_ssp585"]
     if PATTERNS == "native":
         pat = native_patterns(pool_ids, w_pool, file_order)
@@ -530,7 +536,7 @@ def main():
         for k in range(KMAX):
             uses[order[t, k]].append((t, k))
 
-    preds = {K: np.zeros((T, 15, n), np.float32) for K in KS}
+    preds = {K: np.zeros((T, 15, n), np.float64) for K in KS}   # float64: exact means
     rx5_in = np.zeros((T, KMAX, n), np.float32)   # Rx5day over windows inside the year
     head4, tail4 = {}, {}
     acc = np.zeros((15, n), np.float64)
@@ -555,15 +561,16 @@ def main():
                 dw = np.float32(w_tgt[t] - w_pool[j])
                 st = {v: (pat[v] * dw).astype(np.float32) for v in TVARS}
                 fpr = np.exp(pat["pr"] * dw).astype(np.float32)
+                L = TLEN[t]   # emulate the target year with its own number of days
                 acc[:] = 0.0
-                indices_kernel(f["tasmax"], f["tasmin"], f["tas"], f["pr"], nop, 0,
-                               st["tasmax"], st["tasmin"], st["tas"], fpr, mon,
+                indices_kernel(f["tasmax"][:L], f["tasmin"][:L], f["tas"][:L], f["pr"][:L], nop, 0,
+                               st["tasmax"], st["tasmin"], st["tas"], fpr, mon[:L],
                                tx90, tn10, pr95, acc, 1.0)
                 rx5_in[t, k] = acc[9]
                 acc[9] = 0.0
                 for K in KS:
                     if k < K:
-                        preds[K][t] += (acc / K).astype(np.float32)
+                        preds[K][t] += acc / K
             c += 1
             if c % 10 == 1:
                 log(f"pool year {c}/{len(needed)} ({s} {y}) uses={len(uses[j])}")
