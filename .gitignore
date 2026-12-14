@@ -1,0 +1,11 @@
+__pycache__/
+*.npy
+*.npz
+*.nc
+*.parquet
+data/
+out/
+repo/
+venv/
+kout_*/
+.kaggle/

@@ -1,0 +1,15 @@
+{
+ "id": "danieltchomtchi/climx-analog-val2",
+ "title": "climx-analog-val2",
+ "code_file": "climx_analog_val2.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "competition_sources": [
+  "climx-main-track"
+ ],
+ "dataset_sources": [],
+ "kernel_sources": []
+}

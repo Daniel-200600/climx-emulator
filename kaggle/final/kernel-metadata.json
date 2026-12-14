@@ -1,0 +1,13 @@
+{
+  "id": "danieltchomtchi/climx-analog-final",
+  "title": "climx-analog-final",
+  "code_file": "climx_analog_final.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "competition_sources": ["climx-main-track"],
+  "dataset_sources": [],
+  "kernel_sources": []
+}
