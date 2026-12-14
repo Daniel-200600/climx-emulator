@@ -125,6 +125,10 @@ def h5file(key: str):
 def release(key: str):
     if key in _H5:
         _H5.pop(key).close()
+    if GRID != "lite":   # free disk: a Kaggle session cannot hold all four files (~130 GB)
+        fp = HF_LOCAL / "full" / f"{FULL_PFX}{key}.nc"
+        if fp.exists():
+            fp.unlink()
     gc.collect()
 
 
