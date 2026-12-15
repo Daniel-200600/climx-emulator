@@ -55,7 +55,15 @@ Native grid, SSP3-7.0 held out, official `rnNSE.py`:
 |---|---|---|---|
 | rnNSE | 0.1725 | **0.1725** | 0.1694 |
 
-K = 120 is used for the submission. Per index (K = 120): TXx 0.307, TNn 0.198, SU 0.311,
+Later variants, same validation:
+
+| Variant | K=80 | K=120 | K=160 |
+|---|---|---|---|
+| + variance scaling (`CLIMX_VARSCALE=1`) | 0.1733 | 0.1739 | 0.1739 |
+| + variance scaling + SO2-aware analogs (`CLIMX_LAM=0.5`) | 0.1732 | **0.1747** | 0.1740 |
+
+Submitted: variance scaling + SO2-aware analogs, K = 120 (public leaderboard 0.0983).
+The per-index values below are for the base version, K = 120. Per index (K = 120): TXx 0.307, TNn 0.198, SU 0.311,
 TR 0.387, FD 0.181, ID 0.184, WSDI 0.458, CSDI -0.007, GSL 0.596, Rx5day -0.008,
 CDD -0.006, CWD -0.008, R95p 0.003, R10mm -0.004, SDII -0.005. Precipitation indices are
 dominated by internal variability and stay near zero.
