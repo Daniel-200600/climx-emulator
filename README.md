@@ -1,5 +1,7 @@
 # ClimX main track: warming-level analog emulator
 
+*[Version française](README.fr.md)*
+
 Solution code for the Kaggle competition
 [ClimX main track](https://www.kaggle.com/competitions/climx-main-track): emulate NorESM2-MM
 daily climate under SSP2-4.5 (2015-2100, native 192 x 288 grid) and predict 15 ETCCDI
